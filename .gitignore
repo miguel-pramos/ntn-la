@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+legacy/exp_shrink.log
+
+# local only: not published
+/docs/
+/figs/
+/revisao/
+/results/
+/legacy/res_shrink.json

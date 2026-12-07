@@ -1,0 +1,20 @@
+# F1.3: OLLA breakpoint (BLER limit) and OLLA x blind crossover, 5 to 271 ms. AR(1) channel, continuous ideal CQI.
+name: breakpoint
+fixed:
+  sigma_db: 4.0
+  slot_ms: 0.5
+  warmup: 10000
+  duration_tau_c: 500        # M3: measured part lasts 500·tau_c ...
+  min_measured_slots: 70000  # ... and at least the prototype's 70 000 slots
+  mean_db: 12.0
+  target_bler: 0.10
+seeds_select: [1, 2, 3, 4, 5]                      # M1: choose step_up (throughput figure)
+seeds_eval: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]  # M2: >= 10 seeds; d* computed here
+bler_max: 0.13
+tau_c_ms: [2000, 300, 76, 20]
+# 5, 8, 10, 13, 16, 20, 26, 30, 34, 38, 42, 50, 60, 70, 80, 100, 120, 140, 160, 180, 200, 230, 271 ms (0.5 ms slots)
+delay_slots: [10, 16, 20, 26, 32, 40, 52, 60, 68, 76, 84, 100, 120, 140, 160, 200, 240, 280, 320, 360, 400, 460, 542]
+policies:
+  genie: {}
+  olla: {step_up: [0.005, 0.01, 0.02, 0.05, 0.1, 0.2]}
+  blind: {margin_db: [2, 3, 4, 5, 6]}

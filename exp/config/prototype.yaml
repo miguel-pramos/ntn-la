@@ -1,0 +1,18 @@
+# Prototype grid (legacy/exp_shrink.py) + delay 0. AR(1) channel, continuous ideal CQI.
+name: prototype
+fixed:
+  sigma_db: 4.0
+  slot_ms: 0.5
+  slots: 80000
+  warmup: 10000
+  mean_db: 12.0
+  target_bler: 0.10
+seeds: [1, 2, 3]
+bler_max: 0.13            # validity rule used in selection (prototype: 13%)
+tau_c_ms: [2000, 300, 76, 20]
+delay_slots: [0, 26, 52, 84, 542, 1082]   # 0, 13, 26, 42, 271, 541 ms with 0.5 ms slots
+policies:                 # swept parameter: list of values
+  genie: {}
+  olla: {step_up: [0.02, 0.05, 0.1, 0.2, 0.4]}
+  blind: {margin_db: [0, 1, 2, 3, 4, 5, 6, 8, 10]}
+  shrink: {margin_db: [0, 1, 2, 3, 4, 5, 6, 8, 10]}
