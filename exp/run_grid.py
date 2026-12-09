@@ -83,7 +83,11 @@ def main():
     task_list = list(tasks(cfg))
     print(f"{len(task_list)} runs, {a.jobs} processes", flush=True)
     with ProcessPoolExecutor(a.jobs) as ex:
-        rows = list(ex.map(execute, [(t, cfg["fixed"]) for t in task_list], chunksize=4))
+        rows = []
+        for i, row in enumerate(ex.map(execute, [(t, cfg["fixed"]) for t in task_list], chunksize=4), start=1):
+            rows.append(row)
+            print(f"\r {i}/{len(task_list)} rows completed", end="", flush=True)
+        print()
 
     base = ROOT / "results" / f"{cfg['name']}_{dt.date.today():%Y%m%d}_{commit}{'-dirty' if dirty else ''}"
     pd.DataFrame(rows).to_csv(base.with_suffix(".csv"), index=False)
