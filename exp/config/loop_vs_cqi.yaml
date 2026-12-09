@@ -1,0 +1,21 @@
+# Is the OLLA loss caused by the loop or by the stale CQI? AR(1) channel, continuous ideal CQI.
+# fixed = delayed CQI minus a fixed margin: the OLLA with step_up -> 0.
+name: loop_vs_cqi
+fixed:
+  sigma_db: 4.0
+  slot_ms: 0.5
+  warmup: 40000              # 4x the breakpoint grid: small steps converge slowly
+  duration_tau_c: 500        # M3
+  min_measured_slots: 70000
+  mean_db: 12.0
+  target_bler: 0.10
+seeds_select: [1, 2, 3, 4, 5]                      # M1
+seeds_eval: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]  # M2
+bler_max: 0.13
+tau_c_ms: [2000, 300]        # where the measured crossover is far below 0.69·tau_c
+# 20, 42, 60, 80, 100, 120, 140, 160, 180, 200, 230, 271 ms (0.5 ms slots)
+delay_slots: [40, 84, 120, 160, 200, 240, 280, 320, 360, 400, 460, 542]
+policies:
+  olla: {step_up: [0.001, 0.002, 0.005, 0.01]}      # 0.005 was the edge of the breakpoint grid
+  fixed: {margin_db: [0, 1, 2, 3, 4, 5, 6, 8, 10]}
+  blind: {margin_db: [2, 3, 4, 5, 6]}
