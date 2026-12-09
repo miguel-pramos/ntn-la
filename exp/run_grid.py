@@ -5,6 +5,7 @@ parameter under the validity rule is done in exp/analysis.py.
 
 Usage: uv run exp/run_grid.py exp/config/prototype.yaml [--jobs N] [--allow-dirty]
 """
+
 import argparse
 import datetime as dt
 import itertools
@@ -26,21 +27,32 @@ from sim.link import run  # noqa: E402
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
 
 
 def tasks(cfg):
-    sel, ev = config_seeds(cfg)          # raises if the M1 seed sets overlap
+    sel, ev = config_seeds(cfg)  # raises if the M1 seed sets overlap
     seeds = sorted(set(sel) | set(ev))
     for tau, delay, (pol, sweep) in itertools.product(
-            cfg["tau_c_ms"], cfg["delay_slots"], cfg["policies"].items()):
+        cfg["tau_c_ms"],
+        cfg["delay_slots"],
+        cfg["policies"].items(),
+    ):
         if sweep:
-            (param, values), = sweep.items()
+            ((param, values),) = sweep.items()
         else:
             param, values = None, [None]
         for value, seed in itertools.product(values, seeds):
-            yield dict(policy=pol, tau_c_ms=float(tau), delay_slots=int(delay),
-                       param=param, value=value, seed=int(seed))
+            yield dict(
+                policy=pol,
+                tau_c_ms=float(tau),
+                delay_slots=int(delay),
+                param=param,
+                value=value,
+                seed=int(seed),
+            )
 
 
 def n_slots(fixed, tau_c_ms):
@@ -57,12 +69,21 @@ def n_slots(fixed, tau_c_ms):
 
 def execute(args):
     task, fixed = args
-    kw = {k: v for k, v in fixed.items() if k not in ("duration_tau_c", "min_measured_slots")}
+    kw = {
+        k: v
+        for k, v in fixed.items()
+        if k not in ("duration_tau_c", "min_measured_slots")
+    }
     kw["slots"] = n_slots(fixed, task["tau_c_ms"])
     if task["param"]:
         kw[task["param"]] = task["value"]
-    r = run(task["policy"], delay=task["delay_slots"], tau_c_ms=task["tau_c_ms"],
-            seed=task["seed"], **kw)
+    r = run(
+        task["policy"],
+        delay=task["delay_slots"],
+        tau_c_ms=task["tau_c_ms"],
+        seed=task["seed"],
+        **kw,
+    )
     return {**task, "delay_ms": task["delay_slots"] * fixed["slot_ms"], **r}
 
 
@@ -79,22 +100,38 @@ def main():
     commit = git("rev-parse", "--short", "HEAD") or "no-commit"
 
     cfg = yaml.safe_load(pathlib.Path(a.config).read_text())
-    (ROOT / "results").mkdir(exist_ok=True)      # not in git: a fresh clone does not have it
+    (ROOT / "results").mkdir(
+        exist_ok=True
+    )  # not in git: a fresh clone does not have it
     task_list = list(tasks(cfg))
     print(f"{len(task_list)} runs, {a.jobs} processes", flush=True)
     with ProcessPoolExecutor(a.jobs) as ex:
         rows = []
-        for i, row in enumerate(ex.map(execute, [(t, cfg["fixed"]) for t in task_list], chunksize=4), start=1):
+        for i, row in enumerate(
+            ex.map(execute, [(t, cfg["fixed"]) for t in task_list], chunksize=4),
+            start=1,
+        ):
             rows.append(row)
             print(f"\r {i}/{len(task_list)} rows completed", end="", flush=True)
         print()
 
-    base = ROOT / "results" / f"{cfg['name']}_{dt.date.today():%Y%m%d}_{commit}{'-dirty' if dirty else ''}"
+    base = (
+        ROOT
+        / "results"
+        / f"{cfg['name']}_{dt.date.today():%Y%m%d}_{commit}{'-dirty' if dirty else ''}"
+    )
     pd.DataFrame(rows).to_csv(base.with_suffix(".csv"), index=False)
-    meta = {"commit": git("rev-parse", "HEAD"), "dirty": dirty, "config": cfg,
-            "config_file": str(pathlib.Path(a.config)), "date": dt.datetime.now().isoformat(),
-            "python": sys.version}
-    base.with_suffix(".meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
+    meta = {
+        "commit": git("rev-parse", "HEAD"),
+        "dirty": dirty,
+        "config": cfg,
+        "config_file": str(pathlib.Path(a.config)),
+        "date": dt.datetime.now().isoformat(),
+        "python": sys.version,
+    }
+    base.with_suffix(".meta.json").write_text(
+        json.dumps(meta, indent=1, ensure_ascii=False)
+    )
     print(f"written: {base.with_suffix('.csv').relative_to(ROOT)}")
 
 
