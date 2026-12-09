@@ -8,6 +8,7 @@ import pathlib
 import sys
 
 import matplotlib
+import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
@@ -23,9 +24,6 @@ STYLE = {  # readable in B&W: distinct marker + line
     "blind": dict(marker="^", ls=":", label="blind, CQI ignored (P4)"),
     "shrink": dict(marker="D", ls="-.", label=r"shrinkage, known $\rho$ (P5)"),
 }
-
-
-REF_STEP = 0.1   # step_up of the reference (untuned) OLLA in the prototype grids
 
 
 def scenario_label(tau, sigma, show_sigma):
@@ -62,6 +60,38 @@ def panels(best, col, ylabel, path, hline=None):
     fig.savefig(path.with_suffix(".png"), dpi=150)
 
 
+def olla_bler_by_step(agg, path, target, bler_max):
+    """Measured OLLA BLER against delay, one curve per step_up: shows how the loop
+    breaks earlier the larger the step. Panels per (sigma, tau_c) as in `panels`."""
+    olla = agg[agg.policy == "olla"]
+    if olla.empty:
+        return
+    taus = sorted(olla["tau_c_ms"].unique(), reverse=True)
+    sigmas = sorted(olla["sigma_cqi_db"].unique())
+    steps = sorted(olla["value"].unique())
+    shades = plt.cm.Greys(np.linspace(0.45, 1.0, len(steps)))     # darker = larger step
+    fig, axs = plt.subplots(len(sigmas), len(taus), figsize=(3.2 * len(taus), 3 * len(sigmas)),
+                            sharey=True, squeeze=False)
+    for row, sigma in zip(axs, sigmas):
+        for ax, tau in zip(row, taus):
+            for step, color, mk in zip(steps, shades, "osD^v<>ph*"):
+                d = olla[(olla.sigma_cqi_db == sigma) & (olla.tau_c_ms == tau)
+                         & (olla.value == step)].sort_values("delay_ms")
+                ax.errorbar(d.delay_ms, d.bler, yerr=d.bler_ci, marker=mk, color=color, ms=4,
+                            capsize=2, label=f"step_up {step:g} dB")
+            ax.axhline(target, color="gray", ls="--", lw=1, label="target")
+            ax.axhline(bler_max, color="gray", ls=":", lw=1, label=r"$\mathrm{BLER}_{\max}$")
+            ax.set(title=scenario_label(tau, sigma, len(sigmas) > 1), xlabel="delay (ms)",
+                   xscale="symlog", xlim=(0, None))
+            ax.set_xscale("symlog", linthresh=10)
+            ax.grid(alpha=0.3)
+        row[0].set_ylabel("measured OLLA BLER")
+    axs[0, 0].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(path.with_suffix(".pdf"))
+    fig.savefig(path.with_suffix(".png"), dpi=150)
+
+
 def main():
     csv = pathlib.Path(sys.argv[1])
     meta = json.loads(csv.with_suffix(".meta.json").read_text())
@@ -88,24 +118,7 @@ def main():
     panels(best, "bler", "measured BLER", out / "bler_selected_delay",
            hline=(target, "target"))
 
-    # Prototype grids only: BLER of the untuned reference OLLA, which breaks with delay
-    ref = agg[(agg.policy == "olla") & (agg.value == REF_STEP)]
-    if not ref.empty:
-        many = ref["sigma_cqi_db"].nunique() > 1
-        fig, ax = plt.subplots(figsize=(4, 3))
-        for ((sigma, tau), d), mk in zip(ref.groupby(["sigma_cqi_db", "tau_c_ms"]), "osD^v<>ph*"):
-            d = d.sort_values("delay_ms")
-            ax.errorbar(d.delay_ms, d.bler, yerr=d.bler_ci, marker=mk, color="k", ms=4,
-                        capsize=2, label=scenario_label(tau, sigma, many))
-        ax.axhline(target, color="gray", ls="--", lw=1, label="target")
-        ax.set(xlabel="delay (ms)", ylabel="measured BLER", xscale="symlog",
-               title=f"reference OLLA (step_up {REF_STEP:g} dB)", xlim=(0, None))
-        ax.set_xscale("symlog", linthresh=10)
-        ax.grid(alpha=0.3)
-        ax.legend(fontsize=7)
-        fig.tight_layout()
-        fig.savefig(out / "bler_delay.pdf")
-        fig.savefig(out / "bler_delay.png", dpi=150)
+    olla_bler_by_step(agg, out / "bler_delay", target, bler_max)
     print(f"written: {out.relative_to(ROOT)}/")
 
 
