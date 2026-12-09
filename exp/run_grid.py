@@ -35,9 +35,10 @@ def git(*args):
 def tasks(cfg):
     sel, ev = config_seeds(cfg)  # raises if the M1 seed sets overlap
     seeds = sorted(set(sel) | set(ev))
-    for tau, delay, (pol, sweep) in itertools.product(
+    for tau, delay, sigma_cqi_db, (pol, sweep) in itertools.product(
         cfg["tau_c_ms"],
         cfg["delay_slots"],
+        cfg.get("sigma_cqi_db", [0.0]),  # absent in old configs: ideal CQI
         cfg["policies"].items(),
     ):
         if sweep:
@@ -49,6 +50,7 @@ def tasks(cfg):
                 policy=pol,
                 tau_c_ms=float(tau),
                 delay_slots=int(delay),
+                sigma_cqi_db=float(sigma_cqi_db),
                 param=param,
                 value=value,
                 seed=int(seed),
@@ -81,6 +83,7 @@ def execute(args):
         task["policy"],
         delay=task["delay_slots"],
         tau_c_ms=task["tau_c_ms"],
+        sigma_cqi_db=task["sigma_cqi_db"],
         seed=task["seed"],
         **kw,
     )

@@ -3,13 +3,20 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-KEY = ["tau_c_ms", "delay_slots", "delay_ms", "policy", "param", "value"]
-SCENARIO = ["tau_c_ms", "delay_slots", "delay_ms", "policy"]
+KEY = ["sigma_cqi_db", "tau_c_ms", "delay_slots", "delay_ms", "policy", "param", "value"]
+SCENARIO = ["sigma_cqi_db", "tau_c_ms", "delay_slots", "delay_ms", "policy"]
+
+
+def with_sigma(df: pd.DataFrame) -> pd.DataFrame:
+    """Results from before the CQI error existed have no `sigma_cqi_db` column: they are ideal CQI (0 dB)."""
+    if "sigma_cqi_db" in df.columns:
+        return df
+    return df.assign(sigma_cqi_db=0.0)
 
 
 def aggregate(df: pd.DataFrame) -> pd.DataFrame:
     """Mean and 95% CI half-width of throughput and BLER per configuration."""
-    g = df.groupby(KEY, dropna=False)
+    g = with_sigma(df).groupby(KEY, dropna=False)
 
     def ci(x):
         n = len(x)
@@ -26,7 +33,7 @@ def best_configs(agg, bler_max):
     Scenarios with no valid parameter appear with throughput = NaN.
     """
     ok = agg[agg["bler"] <= bler_max]
-    idx = ok.groupby(["tau_c_ms", "delay_slots", "policy"])["throughput"].idxmax()
+    idx = ok.groupby(["sigma_cqi_db", "tau_c_ms", "delay_slots", "policy"])["throughput"].idxmax()
     best = ok.loc[idx]
     everything = agg[SCENARIO].drop_duplicates()
     return everything.merge(best, how="left", on=SCENARIO)
@@ -81,7 +88,7 @@ def select_and_evaluate(df, seeds_select, seeds_eval, bler_max):
 def breakpoint_delay(df, bler_max, policy="olla", n_boot=2000, seed=0):
     """Breakpoint d*: smallest delay at which no parameter of `policy` has mean BLER <= bler_max.
 
-    Per tau_c. Point estimate on all seeds in `df` (pass the evaluation seeds),
+    Per (sigma_cqi_db, tau_c). Point estimate on all seeds in `df` (pass the evaluation seeds),
     95% percentile interval by bootstrap over seeds. The same resampled seeds
     are used for every delay and parameter (a seed is one channel realization).
     The minimum over parameters is taken on the mean BLER, which favors the
@@ -96,10 +103,11 @@ def breakpoint_delay(df, bler_max, policy="olla", n_boot=2000, seed=0):
     """
     rng = np.random.default_rng(seed)
     out = []
-    for tau, g in df[df["policy"] == policy].groupby("tau_c_ms"):
+    df = with_sigma(df)
+    for (sigma, tau), g in df[df["policy"] == policy].groupby(["sigma_cqi_db", "tau_c_ms"]):
         cube = g.pivot_table(index="seed", columns=["delay_ms", "value"], values="bler")
         if cube.isna().any().any():
-            raise ValueError(f"tau_c={tau}: not every (delay, value) has every seed")
+            raise ValueError(f"sigma_cqi={sigma}, tau_c={tau}: not every (delay, value) has every seed")
         delays = np.array(sorted(cube.columns.get_level_values("delay_ms").unique()))
         cube = cube.reindex(columns=pd.MultiIndex.from_product(
             [delays, sorted(cube.columns.get_level_values("value").unique())]))
@@ -121,7 +129,7 @@ def breakpoint_delay(df, bler_max, policy="olla", n_boot=2000, seed=0):
         hi = np.percentile(boot, 97.5, method="higher")
         lo, hi = (v if np.isfinite(v) else np.nan for v in (lo, hi))
         out.append(dict(
-            tau_c_ms=tau, policy=policy,
+            sigma_cqi_db=sigma, tau_c_ms=tau, policy=policy,
             last_valid_ms=delays[i - 1] if i > 0 else np.nan,
             d_star_ms=delays[i] if i >= 0 else np.nan,
             ci_low_ms=lo, ci_high_ms=hi,
@@ -136,11 +144,11 @@ def crossover_delay(best: pd.DataFrame, policy="olla", reference="blind"):
     `best` is the output of select_and_evaluate (or best_configs).
     """
     out = []
-    for tau, g in best.groupby("tau_c_ms"):
+    for (sigma, tau), g in with_sigma(best).groupby(["sigma_cqi_db", "tau_c_ms"]):
         df = g.pivot(index="delay_ms", columns="policy", values="throughput")
         loses = (df[policy] < df[reference]) | df[policy].isna()
         d_star = df.index[loses][0] if len(df.index[loses]) > 0 else np.nan
-        out.append({"tau_c_ms": tau, "policy":policy, "d_star_ms": d_star})
+        out.append({"sigma_cqi_db": sigma, "tau_c_ms": tau, "policy": policy, "d_star_ms": d_star})
     return pd.DataFrame(out)
 
 def load(csv):

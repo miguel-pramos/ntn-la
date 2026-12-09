@@ -1,0 +1,28 @@
+# Does CQI measurement error flip loop_vs_cqi? Same AR(1) channel, CQI = SNR + N(0, sigma_cqi_db²) dB.
+# Changes from loop_vs_cqi: smaller OLLA steps (0.001 was the grid edge), finer fixed margin,
+# bler_max = OLLA target (fair comparison), blind dropped (it ignores the CQI: same result
+# for every delay and sigma, already measured in loop_vs_cqi).
+# Warmup check (2026-12-09, steps 0.0002/0.0005, tau_c 300/2000, delay 40/542, seeds 1-5):
+# 40k vs 160k warmup differ by <= 0.005 in throughput, BLER 0.100 in both -> 40k is enough.
+#
+# REQUIRES run_grid.py to sweep the top-level `sigma_cqi_db` list (and analysis to group by it).
+# Without that support the key is ignored and every run is sigma = 0.
+name: loop_vs_cqi_noise
+fixed:
+  sigma_db: 4.0
+  slot_ms: 0.5
+  warmup: 40000
+  duration_tau_c: 500        # M3
+  min_measured_slots: 70000
+  mean_db: 12.0
+  target_bler: 0.10
+seeds_select: [1, 2, 3, 4, 5]                      # M1
+seeds_eval: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]  # M2
+bler_max: 0.10
+sigma_cqi_db: [0, 1, 2]
+tau_c_ms: [2000, 300]
+# 20, 60, 100, 140, 200, 271 ms (0.5 ms slots)
+delay_slots: [40, 120, 200, 280, 400, 542]
+policies:
+  olla: {step_up: [0.0002, 0.0005, 0.001, 0.002]}
+  fixed: {margin_db: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 8, 10]}

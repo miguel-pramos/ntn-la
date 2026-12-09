@@ -144,3 +144,37 @@ def crossover_table(olla):
 def test_crossover_delay(olla, expected):
     r = crossover_delay(crossover_table(olla)).iloc[0]
     np.testing.assert_equal(r["d_star_ms"], expected)
+
+
+def test_sigma_cqi_kept_apart():
+    """Rows with different CQI error must never be averaged together."""
+    a, b = toy(), toy()
+    a["sigma_cqi_db"], b["sigma_cqi_db"] = 0.0, 2.0
+    b.loc[b.policy == "olla", "bler"] = 0.30          # every OLLA value invalid at sigma = 2
+    out = select_and_evaluate(pd.concat([a, b]), [1, 2], [3, 4], bler_max=0.13)
+    olla = out[out.policy == "olla"].set_index("sigma_cqi_db")
+    assert len(out) == 4                              # (genie, olla) x 2 sigmas
+    assert olla.loc[0.0, "value"] == 0.1
+    assert np.isnan(olla.loc[2.0, "throughput"])
+    assert (out.n_seeds.dropna() == 2).all()
+
+
+def test_breakpoint_per_sigma():
+    a = olla_grid(lambda d, v, s: 0.10)
+    b = olla_grid(lambda d, v, s: 0.20 if d >= 30 else 0.10)
+    a["sigma_cqi_db"], b["sigma_cqi_db"] = 0.0, 1.0
+    r = breakpoint_delay(pd.concat([a, b]), bler_max=0.13).set_index("sigma_cqi_db")
+    assert np.isnan(r.loc[0.0, "d_star_ms"])
+    assert r.loc[1.0, "d_star_ms"] == 30.0
+
+
+def test_results_without_sigma_are_ideal_cqi():
+    out = select_and_evaluate(toy(), [1, 2], [3, 4], bler_max=0.13)
+    assert (out.sigma_cqi_db == 0.0).all()
+
+
+def test_grid_sigma_axis():
+    base = dict(seeds_select=[1], seeds_eval=[2], tau_c_ms=[76], delay_slots=[0],
+                policies={"genie": {}})
+    assert {t["sigma_cqi_db"] for t in tasks(base)} == {0.0}           # old configs
+    assert sorted(t["sigma_cqi_db"] for t in tasks({**base, "sigma_cqi_db": [0, 2]})) == [0, 0, 2, 2]

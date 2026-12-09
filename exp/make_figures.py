@@ -19,7 +19,8 @@ from exp.analysis import (aggregate, best_configs, breakpoint_delay, config_seed
 STYLE = {  # readable in B&W: distinct marker + line
     "genie": dict(marker="o", ls="-", label="ideal (P1)"),
     "olla": dict(marker="s", ls="--", label="re-tuned OLLA (P3)"),
-    "blind": dict(marker="^", ls=":", label="fixed margin (P4)"),
+    "fixed": dict(marker="v", ls=(0, (5, 1, 1, 1)), label="delayed CQI − fixed margin"),
+    "blind": dict(marker="^", ls=":", label="blind, CQI ignored (P4)"),
     "shrink": dict(marker="D", ls="-.", label="shrinkage, known ρ (P5)"),
 }
 
@@ -43,27 +44,38 @@ def main():
     if (df.policy == "olla").any():
         breakpoint_delay(df[df.seed.isin(ev)], bler_max).to_csv(out / "breakpoint.csv", index=False)
 
+    # one row per CQI error sigma (a single row for ideal-CQI grids), one column per tau_c
     taus = sorted(best["tau_c_ms"].unique(), reverse=True)
-    fig, axs = plt.subplots(1, len(taus), figsize=(3.2 * len(taus), 3), sharey=True)
-    for ax, tau in zip(axs, taus):
-        for pol, style in STYLE.items():
-            d = best[(best.tau_c_ms == tau) & (best.policy == pol)].sort_values("delay_ms")
-            ax.errorbar(d.delay_ms, d.throughput, yerr=d.throughput_ci, color="k", ms=4, capsize=2, **style)
-        ax.set(title=f"τc = {tau:g} ms", xlabel="delay (ms)", xscale="symlog", xlim=(0, None))
-        ax.set_xscale("symlog", linthresh=10)
-        ax.grid(alpha=0.3)
-    axs[0].set_ylabel("throughput (bit/s/Hz)")
-    axs[0].legend(fontsize=7)
+    sigmas = sorted(best["sigma_cqi_db"].unique())
+    many = len(sigmas) > 1
+    fig, axs = plt.subplots(len(sigmas), len(taus), figsize=(3.2 * len(taus), 3 * len(sigmas)),
+                            sharey=True, squeeze=False)
+    for row, sigma in zip(axs, sigmas):
+        for ax, tau in zip(row, taus):
+            for pol, style in STYLE.items():
+                d = best[(best.sigma_cqi_db == sigma) & (best.tau_c_ms == tau)
+                         & (best.policy == pol)].sort_values("delay_ms")
+                if d.empty:                                 # policy not in this grid: no legend entry
+                    continue
+                ax.errorbar(d.delay_ms, d.throughput, yerr=d.throughput_ci, color="k", ms=4,
+                            capsize=2, **style)
+            title = f"τc = {tau:g} ms" + (f", σ_CQI = {sigma:g} dB" if many else "")
+            ax.set(title=title, xlabel="delay (ms)", xscale="symlog", xlim=(0, None))
+            ax.set_xscale("symlog", linthresh=10)
+            ax.grid(alpha=0.3)
+        row[0].set_ylabel("throughput (bit/s/Hz)")
+    axs[0, 0].legend(fontsize=7)
     fig.tight_layout()
     fig.savefig(out / "throughput_delay.pdf")
     fig.savefig(out / "throughput_delay.png", dpi=150)
 
     default = agg[(agg.policy == "olla") & (agg.value == 0.1)]
     fig, ax = plt.subplots(figsize=(4, 3))
-    for (tau, d), mk in zip(default.groupby("tau_c_ms"), "osD^v"):
+    for ((sigma, tau), d), mk in zip(default.groupby(["sigma_cqi_db", "tau_c_ms"]), "osD^v<>ph*"):
         d = d.sort_values("delay_ms")
+        label = f"τc = {tau:g} ms" + (f", σ_CQI = {sigma:g} dB" if many else "")
         ax.errorbar(d.delay_ms, d.bler, yerr=d.bler_ci, marker=mk, color="k", ms=4,
-                    capsize=2, label=f"τc = {tau:g} ms")
+                    capsize=2, label=label)
     ax.axhline(meta["config"]["fixed"]["target_bler"], color="gray", ls="--", lw=1, label="target")
     ax.set(xlabel="delay (ms)", ylabel="measured BLER", xscale="symlog",
            title="reference OLLA (step_up 0.1 dB)", xlim=(0, None))
